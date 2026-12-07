@@ -1,0 +1,95 @@
+﻿name: tp25
+
+services:
+  consul:
+    image: hashicorp/consul:1.19
+    container_name: tp25-consul
+    command: agent -server -bootstrap-expect=1 -ui -client=0.0.0.0
+    ports:
+      - "8500:8500"
+    healthcheck:
+      test: ["CMD", "consul", "members"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  mysql:
+    image: mysql:8.0
+    container_name: tp25-mysql
+    environment:
+      MYSQL_ROOT_PASSWORD: rootpass
+      MYSQL_DATABASE: clientdb
+    volumes:
+      - mysql_data:/var/lib/mysql
+      - ./mysql-init:/docker-entrypoint-initdb.d:ro
+    ports:
+      - "33306:3306"
+    healthcheck:
+      test: ["CMD", "mysqladmin", "ping", "-h", "127.0.0.1", "-uroot", "-prootpass"]
+      interval: 5s
+      timeout: 5s
+      retries: 30
+
+  phpmyadmin:
+    image: phpmyadmin:5
+    container_name: tp25-phpmyadmin
+    environment:
+      PMA_HOST: mysql
+      PMA_USER: root
+      PMA_PASSWORD: rootpass
+    depends_on:
+      mysql:
+        condition: service_healthy
+    ports:
+      - "18001:80"
+
+  voiture-service:
+    build: ./voiture-service
+    image: tp25/voiture-service:1.0.0
+    container_name: tp25-voiture
+    environment:
+      CONSUL_HOST: consul
+      MYSQL_HOST: mysql
+      MYSQL_USER: root
+      MYSQL_PASSWORD: rootpass
+    depends_on:
+      consul:
+        condition: service_healthy
+      mysql:
+        condition: service_healthy
+    ports:
+      - "8089:8089"
+
+  client-service:
+    build: ./client-service
+    image: tp25/client-service:1.0.0
+    container_name: tp25-client
+    environment:
+      CONSUL_HOST: consul
+      MYSQL_HOST: mysql
+      MYSQL_USER: root
+      MYSQL_PASSWORD: rootpass
+    depends_on:
+      consul:
+        condition: service_healthy
+      mysql:
+        condition: service_healthy
+      voiture-service:
+        condition: service_started
+    ports:
+      - "8088:8088"
+
+  gateway:
+    build: ./gateway
+    image: tp25/gateway:1.0.0
+    container_name: tp25-gateway
+    environment:
+      CONSUL_HOST: consul
+    depends_on:
+      consul:
+        condition: service_healthy
+    ports:
+      - "8888:8888"
+
+volumes:
+  mysql_data:
